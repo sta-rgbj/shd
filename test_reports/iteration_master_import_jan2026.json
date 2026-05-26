@@ -1,0 +1,65 @@
+{
+  "summary": "Backend tests for Jan-2026 Celesta Glow review: bulk import, OOS filter, new cart pricing (₹999 threshold), product groups, margin bulk, orders export, delhivery sync. 21/23 passed. One CRITICAL route conflict found on /api/admin/orders/export.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/admin/orders/export",
+        "issue": "ROUTE CONFLICT — the new niche-segmented HTML export endpoint in /app/backend/routes/master_import.py:196 is being SHADOWED by an older CSV-export endpoint in /app/backend/routes/admin.py:468. Both register the exact same path GET /admin/orders/export. The admin.py router is included first, so requests with niche=cosmetics&sheet_type=dealer return CSV (content-type: text/csv) instead of the new HTML dealer/in-house sheet. The new feature is effectively DEAD CODE. Status 200 is returned but content is wrong endpoint. Fix: rename master_import.py route to /admin/orders/export-niche (or similar) OR remove the legacy CSV endpoint OR re-include master_import router BEFORE admin router.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_master_import_jan2026.py",
+    "/app/test_reports/pytest/master_import_jan2026.xml"
+  ],
+  "test_results_detail": {
+    "passed": [
+      "GET /api/products?niche=cosmetics — paginated, 6829+ products",
+      "GET /api/products?niche=skincare — paginated, 1000+ products",
+      "GET /api/products?niche=anti-aging — preserved during wipe",
+      "OOS filter — products with stock_qty<=0 hidden from public listings (TBL exception works)",
+      "POST /api/cart/validate <999: tax=99, delivery=49, packaging=10, savings=0, free_ship_remaining>0",
+      "POST /api/cart/validate >=999: tax=50 (50% off), delivery=0 FREE, packaging=10, charges_savings=99",
+      "POST /api/orders rejects amount mismatch with new pricing (HTTP 400)",
+      "GET /api/admin/product-groups?niche=cosmetics — 122 groups returned",
+      "GET /api/admin/product-groups/{group_id} — paginated products in group (limit=80) works",
+      "GET /api/admin/product-groups/{nonexistent} — 404",
+      "POST /api/admin/products/margin-bulk +5% then -4.76% — group prices return within tolerance (symmetry OK)",
+      "POST /api/admin/products/margin-bulk invalid scope — 400",
+      "POST /api/admin/products/margin-bulk niche scope without niche — 400",
+      "POST /api/admin/products/margin-bulk delta < -100% — 400 (factor must be positive)",
+      "POST /api/admin/master-import/upload non-xlsx file — 400",
+      "POST /api/admin/master-import/upload empty xlsx — 400 (gracefully fails)",
+      "POST /api/admin/orders/sync-delhivery — returns success:false, 'not configured' (expected, key not set)",
+      "All admin endpoints reject requests without X-Admin-Token (401/403)"
+    ],
+    "failed": [
+      "GET /api/admin/orders/export?niche=cosmetics&sheet_type=dealer — returns CSV not HTML (route shadowed by legacy admin.py CSV endpoint)",
+      "GET /api/admin/orders/export?niche=cosmetics&sheet_type=inhouse — returns CSV not HTML (same root cause)"
+    ]
+  },
+  "action_items": [
+    "FIX route conflict: /api/admin/orders/export is defined twice — once in routes/admin.py (CSV) and once in routes/master_import.py (HTML niche-segmented). The CSV one wins because admin router is included first. Either: (a) change path of new endpoint to /admin/orders/export-niche or /admin/orders/niche-sheet, (b) delete the legacy CSV export from admin.py and reuse, or (c) move app.include_router(master_import.router) to BEFORE app.include_router(admin.router) in server.py. Recommended: option (a) since both serve different purposes (bulk CSV vs HTML niche sheets).",
+    "Once renamed, update the frontend admin UI to call the new path."
+  ],
+  "critical_code_review_comments": [
+    "Route conflict on /admin/orders/export — two handlers defined, second one is dead code. Highest priority.",
+    "routes/master_import.py margin-bulk: rounding via max(1, ...) means symmetry of +5%/-4.76% on very low-priced products (≤₹20) may drift outside 5% tolerance. Currently passes tests because we only check groups with prepaid_price>10. Consider documenting min-price guard or skipping items below threshold.",
+    "routes/master_import.py orders/export: filters orders by items.slug $in [thousands of slugs] — for niches with 6800+ products, this Mongo query can be slow. Consider denormalising niche onto order items at order-creation time.",
+    "routes/products.py:213-223: $and+$or stock filter is verbose but correct. The query plan would benefit from an index on (niche, is_active, stock_qty). Worth adding to ensure_indexes().",
+    "Admin endpoints use plain-password fallback via X-Admin-Token — fine for internal tool but ensure ADMIN_PASSWORD env var rotation is documented."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_master_import_jan2026.py (new)"
+  ],
+  "success_rate": {"backend": "91%"},
+  "test_credentials": "Admin token: celestaglow2024 (via X-Admin-Token header). /app/memory/test_credentials.md is currently empty — main agent should record the admin password there for next iteration.",
+  "seed_data_creation": "None. Used existing 7835+ imported products. Margin-bulk test only ran on one cosmetics group with +5/-4.76% pair to leave prices net-neutral.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend has 7835+ products across 122 groups in cosmetics/skincare + 5 anti-aging preserved. Cart pricing logic at /api/cart/validate and order-creation amount calc in server.py:467-492 both correctly implement the new bands (₹99/₹49 taxes, ₹49/free delivery, ₹10 packaging, ₹999 threshold). The only outstanding issue is the route conflict on /admin/orders/export — once fixed, re-run test_export_dealer_html and test_export_inhouse_html in test_master_import_jan2026.py.",
+  "rca of the issue": "Both /app/backend/routes/admin.py (line 468) and /app/backend/routes/master_import.py (line 196) register the same FastAPI route path: @router.get('/orders/export') under the prefix /api/admin. FastAPI registers routes in include_router() order; admin router is included before master_import router in server.py, so the legacy CSV handler always matches first. The new HTML niche-segmented export endpoint is never reachable via this URL. Reproduction: curl -s -H 'X-Admin-Token: celestaglow2024' '$BACKEND_URL/api/admin/orders/export?niche=cosmetics&sheet_type=dealer' -I → returns Content-Type: text/csv (not text/html). Mitigation: rename the new endpoint to a distinct path (e.g. /admin/orders/export-sheet) and update frontend admin UI accordingly."
+}
