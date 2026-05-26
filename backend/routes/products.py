@@ -125,6 +125,8 @@ class ProductUpdate(BaseModel):
     # Cosmetics shade variants — each shade has independent stock & optional image.
     # Empty/None means the product is sold as a single SKU (no shade picker).
     shades: Optional[List[Dict[str, Any]]] = None  # [{id,name,hex,image,sku,stock_qty}]
+    # Price guard — must be explicitly true to allow prepaid_price/cod_price/mrp updates
+    allow_price_change: Optional[bool] = False
 
 class ProductCreate(BaseModel):
     slug: str
@@ -485,9 +487,21 @@ async def update_product(
     data: ProductUpdate,
     x_admin_token: str = Header(None, alias="X-Admin-Token")
 ):
-    """Admin: Update product details"""
+    """Admin: Update product details.
+
+    PRICE GUARD: prepaid_price / cod_price / mrp are NEVER updated by this
+    endpoint unless the request also passes ``allow_price_change=true``.
+    This is enforced because price changes must be a deliberate admin action
+    (Jan 2026 spec — see gift_cards_and_ai.admin_update_product).
+    """
     verify_auth(x_admin_token=x_admin_token)
     update = {k: v for k, v in data.dict().items() if v is not None}
+    allow_price = bool(update.pop("allow_price_change", False))
+    if not allow_price:
+        for k in ("prepaid_price", "cod_price", "mrp"):
+            update.pop(k, None)
+    if not update:
+        raise HTTPException(status_code=400, detail="Nothing to update")
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     result = await db.products.update_one({"slug": slug}, {"$set": update})
     if result.matched_count == 0:
@@ -1012,7 +1026,7 @@ async def validate_cart(data: CartValidateRequest):
     # Apply gift card AFTER all charges — gift card can pay for charges too
     gift_card_discount = 0
     gift_card_info = None
-    if data.gift_card_code:
+    if data.gift_card_code and final_total > 0:
         from services.gift_card_service import GiftCardService
         gc_svc = GiftCardService(db)
         gc_res = await gc_svc.validate_for_redemption(data.gift_card_code, final_total)
