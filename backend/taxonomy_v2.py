@@ -373,6 +373,13 @@ async def reset_taxonomy(db):
         }
         await db.categories.insert_one(doc)
 
+    # Mark sentinel so legacy seed never re-adds old concerns/categories
+    await db.site_settings.update_one(
+        {"_id": "main"},
+        {"$set": {"taxonomy_v2_applied": True, "taxonomy_v2_applied_at": now}},
+        upsert=True,
+    )
+
     logger.info(f"[taxonomy_v2] Inserted {len(SKINCARE_CONCERNS)} concerns + {len(_all_categories())} categories")
     return {"concerns": len(SKINCARE_CONCERNS), "categories": len(_all_categories())}
 

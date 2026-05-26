@@ -654,3 +654,32 @@ export function ProductCard({ product, compact = false }) {
     </div>
   );
 }
+
+
+
+/**
+ * IntersectionObserver-based "load more" sentinel.
+ * Fires `onIntersect` whenever the sentinel scrolls into view.
+ */
+export function ConcernInfiniteSentinel({ onIntersect, disabled = false }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (disabled) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            onIntersect?.();
+            break;
+          }
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [onIntersect, disabled]);
+  return <div ref={ref} aria-hidden="true" style={{ height: 1 }} data-testid="ccp-infinite-sentinel" />;
+}

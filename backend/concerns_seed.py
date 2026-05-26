@@ -1175,14 +1175,30 @@ async def deactivate_legacy_cosmetics_dupes(db):
 
 
 async def run_concerns_seed(db):
-    """Run all concerns/categories/products seed (idempotent)."""
+    """Run all concerns/categories/products seed (idempotent).
+
+    NOTE (Jan 2026): concerns + categories are now authoritatively managed by
+    `taxonomy_v2.py`. We skip the legacy `seed_concerns_and_categories` step
+    once taxonomy_v2 has been applied (sentinel: settings.taxonomy_v2_applied).
+    """
     try:
-        await seed_concerns_and_categories(db)
+        settings = await db.site_settings.find_one({"_id": "main"}, {"_id": 0, "taxonomy_v2_applied": 1})
+        v2_applied = bool(settings and settings.get("taxonomy_v2_applied"))
+        if not v2_applied:
+            await seed_concerns_and_categories(db)
         await seed_extra_products(db)
         await backfill_existing_product_concerns(db)
         await backfill_product_niches(db)
         await seed_niches(db)
-        await deactivate_legacy_cosmetics_dupes(db)
+        if not v2_applied:
+            await deactivate_legacy_cosmetics_dupes(db)
+        # Re-activate any legacy taxonomy_v2 categories that may have been
+        # incorrectly deactivated by an earlier startup.
+        if v2_applied:
+            await db.categories.update_many(
+                {"niche": {"$in": ["skincare", "cosmetics"]}, "is_active": False},
+                {"$set": {"is_active": True}},
+            )
         logging.info("[concerns_seed] All concerns/categories/products seed completed")
     except Exception as e:
         logging.error(f"[concerns_seed] Failed: {e}", exc_info=True)

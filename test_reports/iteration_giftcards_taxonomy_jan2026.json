@@ -1,0 +1,64 @@
+{
+  "summary": "Backend tests for Jan-2026 review (gift cards + taxonomy_v2 + cart pricing + product price-guard). 17/18 passed. ONE CRITICAL route conflict found: PUT /api/admin/products/{slug} is registered twice — the legacy handler in routes/products.py:482 (no price guard) shadows the new price-guarded handler in routes/gift_cards_and_ai.py:167. So prices can still be changed without allow_price_change=true → user spec violated. All other features (13-concern taxonomy_v2, cosmetics/skincare categories with parent-child, lipstick pagination ~1003, gift-card admin CRUD, non-mutating validate (rolling balance), packaging_fee=15 merged eco+platform, tax_charges_original=99 with 50% off ≥₹999, cod_premium=0, gift_card_discount on cart, taxonomy reset-and-reclassify idempotent) work correctly.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "PUT /api/admin/products/{slug}",
+        "issue": "ROUTE CONFLICT — defined twice. Legacy handler at /app/backend/routes/products.py:482 (update_product) accepts prepaid_price/cod_price/mrp and writes them unconditionally with NO price guard. New handler at /app/backend/routes/gift_cards_and_ai.py:167 (admin_update_product) has the correct allow_price_change guard. In /app/backend/server.py product_routes is included at line 3206 BEFORE gift_cards_routes at line 3226 → FastAPI matches the legacy one first. Result: sending {prepaid_price:1499, cod_price:1599, mrp:2199} without allow_price_change changes the prices (verified: 999/1099/1699 → 1499/1599/2199). The new price-guard feature is effectively DEAD CODE. Fix options: (a) delete the legacy update_product in products.py:482, (b) rename new endpoint to /admin/products/{slug}/edit (and update admin UI), or (c) swap include_router order so gift_cards_routes registers first (risky — may shadow other product routes that share prefixes).",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_giftcards_taxonomy_jan2026.py",
+    "/app/test_reports/pytest/giftcards_taxonomy_jan2026.xml"
+  ],
+  "test_results_detail": {
+    "passed": [
+      "GET /api/concerns — returns exactly 13 concerns matching taxonomy_v2 slug set",
+      "GET /api/categories?niche=cosmetics — parents face-makeup/lips/eyes/nails/tools-brushes present, children link via parent field",
+      "GET /api/categories?niche=skincare — cleansers/moisturizers/sunscreens/serums-treatments present",
+      "GET /api/categories/lipstick?page=1&limit=24 — total=1003, has_next=true, 24 products",
+      "GET /api/categories/lipstick?page=2&limit=24 — distinct 24 products, no overlap with page 1",
+      "GET /api/admin/gift-cards — includes WELCOME500 + VIP1000 seed cards",
+      "POST /api/admin/gift-cards — create TEST card succeeds, GET confirms persistence",
+      "Admin gift-card endpoints reject missing X-Admin-Token (401/403)",
+      "POST /api/gift-cards/validate {WELCOME500, 300} → valid=true, discount=300, remaining_balance=500, remaining_after=200",
+      "Rolling balance: two consecutive validates do NOT mutate remaining_balance (validate_for_redemption is non-mutating)",
+      "POST /api/gift-cards/validate {NONEXISTENT, 300} → valid=false",
+      "Cart /validate empty → packaging_fee=0, cod_premium=0",
+      "Cart /validate ≥999 → cod_premium=0, packaging_fee=15 (eco10+platform5 merged), tax_charges_original=99, tax_charges=50 (50% off), delivery_fee=0 FREE",
+      "Cart /validate with gift_card_code WELCOME500 → gift_card_discount applied, total reduced accordingly",
+      "POST /api/admin/taxonomy/reset-and-reclassify — first call 200 with {taxonomy, reclassification}, second call also 200 (idempotent)",
+      "GET /api/concerns still returns 13 after reclassify (taxonomy preserved)",
+      "PUT /api/admin/products/{slug} WITH allow_price_change=true — prices update correctly"
+    ],
+    "failed": [
+      "PUT /api/admin/products/{slug} WITHOUT allow_price_change — prices STILL change (route conflict: legacy products.py handler shadows new gift_cards_and_ai.py handler with price guard)"
+    ]
+  },
+  "action_items": [
+    "FIX CRITICAL route conflict on PUT /api/admin/products/{slug} — recommend deleting the legacy update_product function at /app/backend/routes/products.py:482-495 (it has no price guard and is now superseded by the new admin_update_product in /app/backend/routes/gift_cards_and_ai.py:167-190). After deletion, re-run test_put_without_allow_price_change_does_not_update_prices to confirm.",
+    "Note: prices for product 'anti-aging-serum' were restored to 999/1099/1699 by the test cleanup fixture; no permanent data drift.",
+    "Consider adding an integration test that asserts there is exactly one route registered for each (method, path) pair on app startup (FastAPI lets you introspect app.routes) — would have caught BOTH this conflict and the prior /admin/orders/export conflict."
+  ],
+  "critical_code_review_comments": [
+    "Two PUT handlers for /admin/products/{slug}: legacy products.py:482 (unsafe — no price guard, also doesn't validate allow_price_change at all) vs new gift_cards_and_ai.py:167 (correct). server.py:3206 includes product_routes before gift_cards_routes:3226 so legacy wins. This is the same anti-pattern that caused the orders/export issue in the previous iteration — pattern of bolting new admin endpoints onto a separate router without removing the legacy one is fragile.",
+    "/app/backend/routes/gift_cards_and_ai.py:178-183 — price-guard logic itself is correct and defensive (pops keys when not allowed). Once route conflict resolved, no further changes needed.",
+    "/app/backend/routes/products.py:863-873 — CartItem field is `product_slug` + `quantity`, not `slug`/`qty`. Documentation in the review task referred to `slug`/`qty` — frontend integration must match the actual schema. Not a bug, just a doc discrepancy.",
+    "validate_cart applies gift_card AFTER computing final_total = subtotal+charges, which matches spec ('gift card can pay for charges too'). Good.",
+    "Cart /validate with `items=[]` still hits gift_card validation path if code passed — could over-discount on empty cart (gift card would deduct from 0 = floored to 0, so safe in practice, but worth a guard)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_giftcards_taxonomy_jan2026.py (new)"
+  ],
+  "success_rate": {"backend": "94% (17/18)"},
+  "test_credentials": "Admin token: celestaglow2024 via X-Admin-Token header. /app/memory/test_credentials.md remains empty — recommend recording.",
+  "seed_data_creation": "Created and deleted a TEST gift card (TEST{ts}) during admin CRUD test. Modified product 'anti-aging-serum' prices temporarily during price-guard tests; restored to 999/1099/1699 in teardown.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend is healthy except the one route conflict on PUT /admin/products/{slug}. Test file /app/backend/tests/test_giftcards_taxonomy_jan2026.py covers all features from the Jan-2026 spec; re-run after the conflict fix. Cart schema uses product_slug+quantity (not slug+qty). Lipstick category has 1003 products; pagination works. 13 concerns + cosmetics-with-5-parents + skincare-with-4-buckets confirmed from taxonomy_v2. Two gift cards seeded: WELCOME500 (₹500) and VIP1000 (₹1000); validate is non-mutating (rolling balance). taxonomy reset-and-reclassify is idempotent.",
+  "rca of the issue": "Two FastAPI handlers both register @router.put('/admin/products/{slug}'): /app/backend/routes/products.py:482 (legacy, writes prepaid_price/cod_price/mrp unconditionally) and /app/backend/routes/gift_cards_and_ai.py:167 (new, with allow_price_change guard). server.py:3206 calls app.include_router(product_routes.router) before app.include_router(gift_cards_routes.router) at line 3226 — FastAPI dispatches the first match, so the legacy handler is hit and bypasses the price guard. Reproduction: curl -X PUT $URL/api/admin/products/anti-aging-serum -H 'X-Admin-Token: celestaglow2024' -H 'Content-Type: application/json' -d '{\"prepaid_price\":1499,\"cod_price\":1599,\"mrp\":2199}' → returns {success:true}; subsequent GET shows prices changed despite missing allow_price_change. Mitigation: delete /app/backend/routes/products.py lines 482-495 (legacy update_product) so the new guarded handler in gift_cards_and_ai.py becomes the only handler. Alternative: rename the new endpoint to a distinct path."
+}

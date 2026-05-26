@@ -180,9 +180,12 @@ class CategoryUpsert(BaseModel):
 
 
 @router.get("/categories")
-async def list_categories():
-    """Public: List all active categories"""
-    items = await db.categories.find({"is_active": True}, {"_id": 0}).sort("sort_order", 1).to_list(50)
+async def list_categories(niche: Optional[str] = None):
+    """Public: List all active categories. Optional `niche` filter (skincare/cosmetics)."""
+    q = {"is_active": True}
+    if niche:
+        q["niche"] = niche
+    items = await db.categories.find(q, {"_id": 0}).sort("sort_order", 1).to_list(length=None)
     return items
 
 
