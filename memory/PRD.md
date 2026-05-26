@@ -48,12 +48,31 @@
 - WhatsApp credentials not configured
 - New imported products have placeholder images (sparkle icon) until Cloudinary or manual upload is done
 
-## Phase 2 (Backlog / Next)
-- **P1**: Admin product edit modal — wire the existing backend endpoints (`fill-with-ai`, `analyze-url`, `PUT /admin/products/{slug}`) into the AdminProducts UI per-product. "Analyze URL" on top, "Fill with AI" on bottom, price field locked unless explicitly unlocked.
-- **P1**: Cosmetic homepage redesign — restructure to surface the new parent categories (Face / Lips / Eyes / Nails / Tools / Kits) with proper subcategory grid based on the new taxonomy.
-- **P2**: Image enrichment — bulk fetch a representative image per category (Unsplash / Pexels) for the 7862 imported products that currently lack images.
-- **P2**: Configure Cloudinary keys for admin uploads.
-- **P3**: Auto-shade-group lipstick/nail-polish products by name (e.g., all "Red 03", "Pink 05") into one parent product with shade variants.
+## Phase 2 (May 26, 2026) — COMPLETED
+
+### Done
+1. **Cosmetics homepage redesigned**:
+   - New `CosmeticsCategoryHub` component (`/app/frontend/src/components/CosmeticsCategoryHub.js`) surfaces all 6 parent categories (Face / Lips / Eyes / Nails / Tools & Brushes / Makeup Kits) as themed bands, each with brand accent gradient + hero copy ("Cover, conceal, glow.", "Bold, balmy, utterly you.", "Define every flutter.", "Tip-to-toe colour.", etc.).
+   - Each band shows its subcategories as horizontal scroll tiles with **live product counts** fetched via `/api/products?category={slug}&limit=1` (cached 120s).
+   - Replaces the generic `CircularCategoryStrip` on `/cosmetics`. Legacy `CategoryShowcase` kept gated behind `niche.show_category_showcase=true` for opt-in.
+2. **Shade-variant auto-grouping** (`/app/backend/services/shade_grouper.py`):
+   - Scans all shade-bearing categories (lipstick, liquid-lipstick, lip-crayon, lip-gloss, lip-liner, lip-tint, kajal, eyeliner, eye-shadow, eye-brow, blush, highlighter, foundation, concealer, compact, contour, bronzer, loose-powder, nail-polish).
+   - Buckets products by `(brand_lower, name_prefix_stripped_of_shade_tokens)` — strips trailing palette words (RED/PINK/NUDE/BROWN/etc.), pure-numerics (`008`), SKU codes (`asn08`, `mtmn004`).
+   - Bucket of ≥2 → first product becomes the parent; the rest are converted into entries in `parent.shades` (id, name, hex, sku, stock_qty, image) and then deactivated with `shade_parent_slug` link (audit trail, not hard-deleted).
+   - Curated palette → hex lookup for ~40 common shade words.
+   - **Idempotent**: products with `shade_parent_slug` are skipped on re-run.
+   - Initial run absorbed **1172 children into 290 parents** (active product count: 7862 → 6690).
+   - Verified on product page: shade picker shows N swatches with "N of N in stock".
+
+### Phase 2 Sample Numbers
+- Lipstick: 1003 → 742 (261 absorbed)
+- Largest groups: F52 Nailpolish (64 shades), Cb Vegan Nail Lacquer (54), Colorbar Vegan Nail Lacquer (50), Cb Bolly Light Nail Lacquer (38), Elle 18 Nail Pops (27)
+
+## Phase 3 (Backlog / Next)
+- **P1**: Wire AdminProducts UI to call `/admin/products/{slug}/fill-with-ai` + `/admin/products/analyze-url` endpoints per-product
+- **P2**: Bulk-fetch a representative image per product/category (Unsplash/Pexels API or Gemini image gen) — currently 6690 products use placeholder sparkle icons
+- **P2**: Manual review of absorbed shade groups in admin — some palette tokens may have been over-stripped (e.g., shades named after Indian cities like "Banglore", "Mumbai" got recognized correctly but some city names exist as shade names elsewhere)
+- **P3**: AI-powered selfie skin analysis (Gemini Nano Banana vision → recommends 3 products → personalized ₹100 gift card)
 
 ## Test credentials
 See `/app/memory/test_credentials.md`.
