@@ -38,13 +38,17 @@ def _auth(x_admin_token, admin_session):
 @router.post("/master-import/upload")
 async def master_import_upload(
     file: UploadFile = File(...),
-    wipe_first: bool = Query(True, description="If true, deletes existing cosmetics+skincare products before import"),
+    wipe_first: bool = Query(False, description="If true, deletes existing cosmetics+skincare products before import. Default false — dedup-by-slug prevents duplicates on re-upload."),
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
     admin_session: Optional[str] = Cookie(None),
 ):
-    """Upload the ULTRA_GRANULAR_MASTER_LIST.xlsx and import in one shot.
+    """Upload the ULTRA_GRANULAR_MASTER_LIST.xlsx and import.
 
-    Skips LLM enrichment for speed (9k+ rows). Dedupes by slug.
+    DEDUP CONTRACT: re-uploading the same file is safe — products are uniquely
+    keyed by `slug` (derived from brand + name). Re-runs return imported=0 if
+    nothing new exists.
+
+    Skips LLM enrichment for speed (9k+ rows).
     """
     _auth(x_admin_token, admin_session)
     from services.fast_bulk_import import FastBulkImportService
@@ -101,6 +105,33 @@ async def get_group_products(
     cur = _db.products.find(q, {"_id": 0}).sort("product_group_index", 1).skip((page - 1) * limit).limit(limit)
     items = await cur.to_list(limit)
     return {"group": group, "items": items, "total": total, "page": page, "limit": limit, "has_next": page * limit < total}
+
+
+class GroupRenameRequest(BaseModel):
+    name: str
+
+
+@router.patch("/product-groups/{group_id}")
+async def rename_product_group(
+    group_id: str,
+    body: GroupRenameRequest,
+    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    admin_session: Optional[str] = Cookie(None),
+):
+    """Rename a product group (admin edits the label shown above the 80-product chunk)."""
+    _auth(x_admin_token, admin_session)
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    if len(name) > 120:
+        raise HTTPException(status_code=400, detail="Name too long (max 120 chars)")
+    result = await _db.product_groups.update_one(
+        {"group_id": group_id},
+        {"$set": {"name": name, "renamed_at": datetime.now(timezone.utc).isoformat()}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return {"success": True, "group_id": group_id, "name": name}
 
 
 class MarginBulkRequest(BaseModel):

@@ -217,10 +217,15 @@ function ProductGroupsPanel() {
         {selected && !groupProducts && <p className="text-sm text-gray-400 text-center py-12">Loading...</p>}
         {selected && groupProducts && (
           <>
-            <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold">{groupProducts.group?.name}</h3>
-              <span className="text-xs text-gray-500">{groupProducts.total} products</span>
-            </div>
+            <GroupNameEditor
+              group={groupProducts.group}
+              total={groupProducts.total}
+              onRenamed={(newName) => {
+                // optimistically update list + detail
+                setGroupProducts(g => g ? { ...g, group: { ...g.group, name: newName } } : g);
+                setGroups(s => s ? { ...s, items: (s.items || []).map(it => it.group_id === groupProducts.group.group_id ? { ...it, name: newName } : it) } : s);
+              }}
+            />
             <table className="w-full text-sm">
               <thead className="text-xs text-gray-500 uppercase border-b">
                 <tr>
@@ -255,6 +260,72 @@ function ProductGroupsPanel() {
       </div>
 
       {editing && <ProductEditModal product={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); openGroup(selected, groupPage); }} />}
+    </div>
+  );
+}
+
+// ============================================================
+// Group Name Editor — shown at the top of the group products view
+// Lets admin rename a 80-product group inline ("Save" persists via PATCH).
+// ============================================================
+function GroupNameEditor({ group, total, onRenamed }) {
+  const [editing, setEditing] = React.useState(false);
+  const [name, setName] = React.useState(group?.name || '');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+
+  React.useEffect(() => { setName(group?.name || ''); setEditing(false); setErr(''); }, [group?.group_id]);
+
+  const save = async () => {
+    const v = (name || '').trim();
+    if (!v) { setErr('Name is required'); return; }
+    setBusy(true); setErr('');
+    try {
+      await axios.patch(`${API}/admin/product-groups/${group.group_id}`,
+        { name: v },
+        { headers: getAdminAuthHeaders() }
+      );
+      onRenamed?.(v);
+      setEditing(false);
+    } catch (e) {
+      setErr(e.response?.data?.detail || 'Failed to rename');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap justify-between items-center gap-2 mb-3 pb-3 border-b border-gray-100">
+      <div className="flex items-center gap-2 flex-1 min-w-0">
+        {editing ? (
+          <>
+            <input
+              type="text"
+              value={name}
+              maxLength={120}
+              autoFocus
+              onChange={e => setName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setEditing(false); setName(group?.name || ''); }}}
+              className="flex-1 min-w-0 px-3 py-1.5 text-sm font-bold border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200"
+              data-testid="mt-group-name-input"
+              placeholder="Group name…"
+            />
+            <button onClick={save} disabled={busy} data-testid="mt-group-name-save" className="text-xs font-bold px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50">
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+            <button onClick={() => { setEditing(false); setName(group?.name || ''); setErr(''); }} disabled={busy} className="text-xs font-bold px-2 py-1.5 text-gray-500 hover:text-gray-800">Cancel</button>
+          </>
+        ) : (
+          <>
+            <h3 className="font-bold text-base truncate" data-testid="mt-group-name">{group?.name || 'Untitled group'}</h3>
+            <button onClick={() => setEditing(true)} data-testid="mt-group-name-edit" className="text-emerald-600 hover:text-emerald-800 p-1" title="Rename group">
+              <Edit2 size={14} />
+            </button>
+          </>
+        )}
+      </div>
+      <span className="text-xs text-gray-500 whitespace-nowrap" data-testid="mt-group-total">{total} products</span>
+      {err && <p className="w-full text-xs text-red-600">{err}</p>}
     </div>
   );
 }

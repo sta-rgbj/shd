@@ -7,6 +7,7 @@ import NicheHero from '../components/NicheHero';
 import HeroCarousel from '../components/HeroCarousel';
 import CircularCategoryStrip from '../components/CircularCategoryStrip';
 import CategoryShowcase from '../components/CategoryShowcase';
+import CosmeticsCategoryHub from '../components/CosmeticsCategoryHub';
 import { DermatologistSection, FaqSection } from '../components/NicheSections';
 import ReviewsCarousel from '../components/ReviewsCarousel';
 import IngredientSpotlight from '../components/IngredientSpotlight';
@@ -189,21 +190,41 @@ export default function SkincareHome() {
         </section>
       )}
 
-      {/* Shop by Category — rich preview cards */}
-      <CategoryShowcase
-        categories={categories}
-        products={products}
-        niche="skincare"
-        accent={accent}
-        accentBg="#cffafe"
-        testIdPrefix="skincare-category-showcase"
-        enabled={niche.show_category_showcase !== false}
-        title={niche.category_showcase_title || 'Shop by Category'}
-        subtitle={niche.category_showcase_subtitle || "Find what you're looking for"}
-        highlight={niche.category_showcase_highlight || 'looking for'}
-        banner={niche.category_showcase_banner || null}
-        headerImage={niche.category_showcase_header_image || null}
+      {/* Shop by Category — NEW Jan 2026: routine-step parent bands with subcategory tiles + live counts. */}
+      <CosmeticsCategoryHub
+        categories={categories.filter(c => c.niche === 'skincare')}
+        virtualGroups={[
+          { slug: 'cleanse-prep', name: 'Cleanse & Prep', children: ['cleansers', 'exfoliators', 'toners-mists'], sort_order: 1 },
+          { slug: 'treat',        name: 'Treat',          children: ['serums-treatments', 'essences-ampoules', 'spot-treatments'], sort_order: 2 },
+          { slug: 'moisturize',   name: 'Moisturize',     children: ['moisturizers', 'face-oils', 'barrier-care'], sort_order: 3 },
+          { slug: 'protect',      name: 'Protect',        children: ['sunscreens'], sort_order: 4 },
+          { slug: 'target',       name: 'Targeted Care',  children: ['eye-care', 'lip-care', 'brightening-products', 'anti-aging-products'], sort_order: 5 },
+          { slug: 'mask-body',    name: 'Masks & Body',   children: ['masks-packs', 'body-skincare'], sort_order: 6 },
+        ]}
+        eyebrow="Build your routine"
+        title="Pick a step."
+        subtitle="Cleanse · Treat · Moisturize · Protect · Targeted Care · Masks — every product, every step."
+        accentColor={accentDark}
+        testIdPrefix="skincare-hub"
       />
+
+      {/* Legacy CategoryShowcase kept off by default — admin can re-enable via niche.show_category_showcase=true. */}
+      {niche.show_category_showcase === true && (
+        <CategoryShowcase
+          categories={categories}
+          products={products}
+          niche="skincare"
+          accent={accent}
+          accentBg="#cffafe"
+          testIdPrefix="skincare-category-showcase"
+          enabled={true}
+          title={niche.category_showcase_title || 'Shop by Category'}
+          subtitle={niche.category_showcase_subtitle || "Find what you're looking for"}
+          highlight={niche.category_showcase_highlight || 'looking for'}
+          banner={niche.category_showcase_banner || null}
+          headerImage={niche.category_showcase_header_image || null}
+        />
+      )}
 
       {/* Ingredient Spotlight — Hero Actives (admin can hide) */}
       {niche.show_hero_actives === true && <IngredientSpotlight accent={accent} />}

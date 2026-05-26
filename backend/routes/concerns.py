@@ -177,6 +177,24 @@ class CategoryUpsert(BaseModel):
     is_active: bool = True
     group: str = "skincare"  # 'skincare' or 'cosmetics' (legacy)
     niche: str = "skincare"  # 'anti-aging' | 'skincare' | 'cosmetics'
+    # Taxonomy V2 fields — preserved on partial admin updates.
+    is_parent: Optional[bool] = None
+    parent: Optional[str] = None
+    subs: Optional[List[str]] = None
+
+
+class CategoryPatch(BaseModel):
+    """Partial update — only sent fields are written. Used by /admin/categories/{slug}."""
+    name: Optional[str] = None
+    tagline: Optional[str] = None
+    icon: Optional[str] = None
+    image: Optional[str] = None
+    sort_order: Optional[int] = None
+    is_active: Optional[bool] = None
+    niche: Optional[str] = None
+    is_parent: Optional[bool] = None
+    parent: Optional[str] = None
+    subs: Optional[List[str]] = None
 
 
 @router.get("/categories")
@@ -252,9 +270,16 @@ async def create_category(data: CategoryUpsert, x_admin_token: str = Header(None
 
 
 @router.put("/admin/categories/{slug}")
-async def update_category(slug: str, data: CategoryUpsert, x_admin_token: str = Header(None, alias="X-Admin-Token")):
+async def update_category(slug: str, data: CategoryPatch, x_admin_token: str = Header(None, alias="X-Admin-Token")):
+    """Partial update — only fields explicitly sent are written.
+
+    This preserves the taxonomy_v2 parent/sub relationships when admin only
+    changes image/icon/name from the category editor.
+    """
     verify_admin(x_admin_token)
-    update = data.dict()
+    update = {k: v for k, v in data.dict().items() if v is not None}
+    if not update:
+        raise HTTPException(status_code=400, detail="Nothing to update")
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     result = await db.categories.update_one({"slug": slug}, {"$set": update})
     if result.matched_count == 0:
