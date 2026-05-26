@@ -68,11 +68,37 @@
 - Lipstick: 1003 → 742 (261 absorbed)
 - Largest groups: F52 Nailpolish (64 shades), Cb Vegan Nail Lacquer (54), Colorbar Vegan Nail Lacquer (50), Cb Bolly Light Nail Lacquer (38), Elle 18 Nail Pops (27)
 
-## Phase 3 (Backlog / Next)
-- **P1**: Wire AdminProducts UI to call `/admin/products/{slug}/fill-with-ai` + `/admin/products/analyze-url` endpoints per-product
-- **P2**: Bulk-fetch a representative image per product/category (Unsplash/Pexels API or Gemini image gen) — currently 6690 products use placeholder sparkle icons
-- **P2**: Manual review of absorbed shade groups in admin — some palette tokens may have been over-stripped (e.g., shades named after Indian cities like "Banglore", "Mumbai" got recognized correctly but some city names exist as shade names elsewhere)
-- **P3**: AI-powered selfie skin analysis (Gemini Nano Banana vision → recommends 3 products → personalized ₹100 gift card)
+## Phase 3 (May 26, 2026) — COMPLETED
+
+### Done
+1. **Skincare homepage redesigned with the same parent-band hub** as Cosmetics:
+   - `CosmeticsCategoryHub` generalized — now accepts a `virtualGroups` prop so any niche without DB parents (skincare) can still render routine-step bands.
+   - Six skincare bands: **Cleanse & Prep** (cleansers, exfoliators, toners-mists) · **Treat** (serums-treatments, essences-ampoules, spot-treatments) · **Moisturize** (moisturizers, face-oils, barrier-care) · **Protect** (sunscreens) · **Targeted Care** (eye-care, lip-care, brightening, anti-aging) · **Masks & Body** (masks-packs, body-skincare).
+   - Per-band themed gradient + emoji + headline copy ("Start with a clean canvas.", "Targeted actives.", "All-day hydration.", "Daily SPF shield.", "Eye, lip, concern-specific care.", "Spa-grade rituals.").
+   - Live product counts (e.g., Moisturizers 942, Serums 275, Sunscreens 182).
+2. **Removed old skincare CategoryShowcase** — opt-in only behind `niche.show_category_showcase=true`. New hub is the primary "shop by category" surface.
+3. **Hub position**: Verified the hub renders **below the bestsellers section** on both /cosmetics and /skincare (matches the user's marked-line spec from IMG_2034).
+4. **Admin: category image edit with parent preservation**:
+   - `CategoryPatch` Pydantic model (partial update).
+   - `PUT /admin/categories/{slug}` only writes fields explicitly sent. Image-only PUT no longer clobbers `parent` / `is_parent` / `subs`.
+5. **Admin: product-group inline rename**:
+   - `PATCH /admin/product-groups/{group_id}` with `{name: 'X'}` (120-char cap, blank → 400, missing → 404).
+   - `GroupNameEditor` component in `AdminMasterTools.js` — pencil icon + inline input + Save/Cancel; ESC aborts, Enter saves. Name shown at top of the group products view.
+6. **Bulk import dedup on re-upload**:
+   - `wipe_first` default flipped `True` → `False` in `/admin/master-import/upload`.
+   - Re-uploading the same xlsx returns `imported=0, skipped=9705` (verified live).
+
+### Backend tests — 16/16 passed (100%)
+- `/app/backend/tests/test_skincare_hub_jan2026.py`, report `/app/test_reports/iteration_skincare_hub_jan2026.json`.
+- Testing agent flagged minor symmetric issue: concerns PUT is still full-replace (captured as Phase 4 P3).
+
+## Phase 4 (Backlog / Next)
+- **P1**: Wire AdminProducts per-product "Analyze URL" + "Fill with AI" buttons (endpoints already exist; just need per-product list UI)
+- **P2**: Bulk-fetch / AI-generate representative images for 6690 placeholder-image products
+- **P2**: Configure Cloudinary keys for admin uploads
+- **P3**: Apply partial-update pattern to `PUT /admin/concerns/{slug}` (symmetry)
+- **P3**: Admin merge/split tool for shade groups
+- **P3**: AI-powered selfie skin analysis (Gemini Nano Banana vision → recommends 3 products → personalized gift card)
 
 ## Test credentials
 See `/app/memory/test_credentials.md`.
